@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Un verset par scroll</title>
+<meta name="claude:search" content="Application de lecture de la Bible façon fil vertical, avec image du verset à partager et chant de style grégorien pour méditer : chaque glissement fait apparaître un verset plein écran, tiré de toute la Bible catholique (Crampon 1923, 73 livres). On peut filtrer par partie de la Bible ou par thème, lire le chapitre entier, chercher un mot ou une référence, aimer d'un double tap, copier, écouter le verset, méditer avec une question et un minuteur de respiration, et retrouver ses favoris. Grands aplats de couleur par thème et typographie à empattements, comme un feed de vidéos courtes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calme, recueilli, peu de mots autour du texte sacré
+   IDEA: un fil de vidéos courtes où chaque écran est une page de psautier
+   PICTURE: le verset lui-même, en grand, sur un aplat de couleur du thème avec une lueur d'aube
+   COLOUR and TYPE: une couleur profonde par thème, texte clair; Cormorant Garamond pour l'Écriture, Outfit pour l'interface
+   LAYOUT: plein écran vertical, barre de thèmes en haut, actions à droite, compteur en bas */
+:root{color-scheme:light dark;--ui:light-dark(#fff,#16151c);--uink:light-dark(#1b1a22,#f1eff6);--mute:light-dark(#6b6878,#a19eb0);--line:light-dark(#e6e3ee,#2c2a36);--fs:1}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#111;color:#fff;font:16px/1.5 Outfit,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{position:fixed;inset:0 0 auto;z-index:5;padding:calc(env(safe-area-inset-top) + 10px) 0 18px;background:linear-gradient(#0008,#0000);pointer-events:none}
+.top>*{pointer-events:auto}
+.brand{display:flex;align-items:center;justify-content:space-between;padding:0 16px 8px}
+.brand h1{margin:0;font:600 20px/1 'Cormorant Garamond',serif;letter-spacing:.01em}
+.brand .stat{font-size:13px;opacity:.85}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:0 16px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;height:34px;padding:0 14px;border-radius:17px;background:#ffffff22;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font-size:14px;font-weight:500;white-space:nowrap}
+.chip[aria-pressed=true]{background:#fff;color:#111}
+.sep{flex:none;width:1px;margin:6px 2px;background:#ffffff55}
+.chip.seq{background:#fff;color:#111;display:flex;align-items:center;gap:6px}
+</style>
+<header class="top">
+  <div class="brand"><h1>Un verset par scroll</h1><span class="stat" id="stat">0 lu aujourd'hui</span></div>
+  <nav class="chips" id="chips" aria-label="Thèmes"></nav>
+</header>
+
+<style>
+.feed{height:100dvh;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none}
+.feed::-webkit-scrollbar{display:none}
+.card{position:relative;height:100dvh;scroll-snap-align:start;scroll-snap-stop:always;display:grid;place-items:center;padding:calc(env(safe-area-inset-top) + 110px) 84px calc(env(safe-area-inset-bottom) + 90px) 28px;overflow:hidden;background:var(--c);user-select:none;-webkit-user-select:none}
+.card::before{content:"";position:absolute;width:150vmax;height:150vmax;left:50%;top:78%;translate:-50% 0;border-radius:50%;background:radial-gradient(closest-side,#ffffff38,#ffffff10 45%,#0000 70%);pointer-events:none}
+.card::after{content:"";position:absolute;inset:auto 0 0;height:30%;background:linear-gradient(#0000,#0004);pointer-events:none}
+.v{position:relative;z-index:1;max-width:620px;width:100%}
+.tag{display:inline-block;font-size:13px;font-weight:500;padding:4px 10px;border-radius:12px;background:#ffffff24;margin-bottom:18px}
+.tag.day{background:#fff;color:var(--c)}
+.txt{margin:0;font:500 calc(clamp(24px,6.2vw,38px)*var(--fs))/1.25 'Cormorant Garamond',Georgia,serif;text-wrap:pretty}
+.txt.long{font-size:calc(clamp(20px,4.8vw,30px)*var(--fs))}
+.ref{margin-top:20px;font-size:16px;font-weight:500;opacity:.92}
+.ref small{opacity:.7;font-weight:400}
+.hint{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 64px);left:0;right:0;text-align:center;font-size:13px;opacity:.75;z-index:1;animation:bob 2s ease-in-out infinite}
+@keyframes bob{50%{translate:0 -6px}}
+.burst{position:absolute;z-index:3;width:96px;height:96px;margin:-48px 0 0 -48px;pointer-events:none;animation:pop .8s ease-out forwards}
+@keyframes pop{0%{scale:.3;opacity:0}25%{scale:1.15;opacity:1}100%{scale:1;opacity:0;translate:0 -40px}}
+</style>
+<main class="feed" id="feed" aria-live="polite"><div class="load"><div><b>Ouverture de la Bible…</b><span id="lTxt">73 livres, 35 610 versets</span><div class="pb"><i id="lBar"></i></div></div></div></main>
+
+<style>
+.acts{position:fixed;right:10px;bottom:calc(env(safe-area-inset-bottom) + 78px);z-index:5;display:flex;flex-direction:column;gap:4px}
+@media (max-height:700px){.act span.i{width:42px;height:42px}.acts{gap:0}}
+.act{width:56px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:500;text-shadow:0 1px 4px #0006}
+.act span.i{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:#0000002e;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.act svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.act[aria-pressed=true] svg{fill:#ff4d6d;stroke:#ff4d6d}
+.act.on span.i{background:#fff}.act.on svg{stroke:#111}
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;gap:8px;justify-content:center;padding:10px 16px calc(env(safe-area-inset-bottom) + 12px)}
+.pill{height:44px;padding:0 14px;border-radius:22px;background:#0000003a;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font-size:14px;font-weight:500;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.pill svg{width:18px;height:18px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<aside class="acts" aria-label="Actions sur le verset">
+  <button class="act" id="aFav" aria-pressed="false"><span class="i"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9.2-9A5 5 0 0 1 12 6a5 5 0 0 1 9.2 5C19 15.6 12 20 12 20z"/></svg></span>Favori</button>
+  <button class="act" id="aCopy"><span class="i"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></span>Copier</button>
+  <button class="act" id="aSpeak"><span class="i"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></span>Écouter</button>
+  <button class="act" id="aImg"><span class="i"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg></span>Image</button>
+  <button class="act" id="aMed"><span class="i"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></span>Méditer</button>
+  <button class="act" id="aRead"><span class="i"><svg viewBox="0 0 24 24"><path d="M3 5h6a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H3zM21 5h-6a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h7z"/></svg></span>Chapitre</button>
+</aside>
+<nav class="bar">
+  <button class="pill" id="bFavs"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9.2-9A5 5 0 0 1 12 6a5 5 0 0 1 9.2 5C19 15.6 12 20 12 20z"/></svg>Favoris <span id="favN"></span></button>
+  <button class="pill" id="bFind"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>Chercher</button>
+  <button class="pill" id="bSet"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Réglages</button>
+</nav>
+
+<style>
+.scrim{position:fixed;inset:0;z-index:9;background:#0007;opacity:0;pointer-events:none;transition:opacity .25s}
+.scrim.open{opacity:1;pointer-events:auto}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:10;max-height:82dvh;overflow-y:auto;background:var(--ui);color:var(--uink);border-radius:20px 20px 0 0;padding:8px 20px calc(env(safe-area-inset-bottom) + 24px);translate:0 105%;transition:translate .3s cubic-bezier(.2,.8,.2,1);max-width:640px;margin:0 auto}
+.sheet.open{translate:0 0}
+.grab{width:40px;height:4px;border-radius:2px;background:var(--line);margin:4px auto 14px}
+.sheet h2{margin:0 0 4px;font:600 26px/1.1 'Cormorant Garamond',serif}
+.sheet p.sub{margin:0 0 16px;color:var(--mute);font-size:14px}
+.close{float:right;height:44px;padding:0 4px;color:var(--mute);font-size:14px}
+.fl{list-style:none;margin:0;padding:0}
+.fl li{display:flex;gap:10px;align-items:flex-start;padding:14px 0;border-top:1px solid var(--line)}
+.fl .dot{flex:none;width:10px;height:10px;border-radius:50%;margin-top:8px;background:var(--c)}
+.fl .go{flex:1;text-align:left}
+.fl q{display:block;font:500 19px/1.3 'Cormorant Garamond',serif;quotes:none;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.fl b{font-size:13px;font-weight:500;color:var(--mute)}
+.fl .rm{flex:none;width:44px;height:44px;color:var(--mute);font-size:20px}
+.empty{padding:24px 0;color:var(--mute);text-align:center}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.row label{font-weight:500}.row small{display:block;color:var(--mute);font-size:13px;font-weight:400}
+.row input[type=range]{width:150px;accent-color:#6b4bd8}
+.sw{width:52px;height:30px;border-radius:15px;background:var(--line);position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0004;transition:left .2s}
+.sw[aria-checked=true]{background:#2f8f6a}.sw[aria-checked=true]::after{left:25px}
+.btn{height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);font-weight:500}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:6px 0 8px}
+.kpi{padding:12px;border-radius:14px;background:light-dark(#f4f2f8,#201f28);text-align:center}
+.kpi b{display:block;font:600 28px/1.1 'Cormorant Garamond',serif}.kpi span{font-size:12px;color:var(--mute)}
+.med{text-align:center}
+.med .q{font:500 24px/1.3 'Cormorant Garamond',serif;margin:8px 0 20px;text-wrap:balance}
+.orb{width:180px;height:180px;margin:10px auto 14px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle,var(--c) 0 55%,color-mix(in srgb,var(--c) 30%,transparent) 56% 100%);color:#fff;font-weight:500;scale:.7;transition:scale 4s ease-in-out}
+.orb.in{scale:1}
+.cnav{display:flex;gap:8px;flex-wrap:wrap;margin:0 -20px 8px;padding:8px 20px;position:sticky;top:-8px;background:var(--ui);z-index:1}.cnav .btn{white-space:nowrap}.cnav .pri{flex:1;background:#1b1a22;color:#fff;border:0}:root .cnav .pri{background:light-dark(#1b1a22,#f1eff6);color:light-dark(#fff,#16151c)}
+.chap{font:500 19px/1.55 'Cormorant Garamond',serif;padding-bottom:20px}.chap p{margin:0 0 6px;padding:4px 8px;border-radius:8px}.chap sup{font:500 11px Outfit,sans-serif;color:var(--mute);margin-right:4px}
+.chap p.hl{background:light-dark(#f3ead2,#3a3320)}
+#fIn{width:100%;height:48px;border-radius:12px;border:1px solid var(--line);background:transparent;color:inherit;font:16px Outfit,sans-serif;padding:0 14px;margin-bottom:8px}
+mark{background:light-dark(#f6dd8a,#6b5a1a);color:inherit;border-radius:3px}
+.load{display:grid;place-items:center;height:100dvh;background:#142a4f;text-align:center;padding:24px}.load b{font:600 30px 'Cormorant Garamond',serif;display:block;margin-bottom:8px}.load .pb{width:220px;height:4px;border-radius:2px;background:#ffffff33;margin:14px auto 0;overflow:hidden}.load .pb i{display:block;height:100%;width:0;background:#fff;transition:width .2s}
+.mopts{text-align:left;margin-top:18px}.own{display:flex;gap:6px}.btn.file{display:inline-flex;align-items:center;cursor:pointer}
+.iopts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.seg{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}.seg button{height:40px;padding:0 14px;font-size:14px}.seg button[aria-pressed=true]{background:light-dark(#1b1a22,#f1eff6);color:light-dark(#fff,#16151c)}
+.sws{display:flex;gap:8px}.sws button{width:34px;height:34px;border-radius:50%;background:var(--s);border:2px solid transparent;box-shadow:inset 0 0 0 2px var(--ui)}.sws button[aria-pressed=true]{border-color:light-dark(#1b1a22,#f1eff6)}
+.ipv{display:grid;place-items:center;background:light-dark(#f4f2f8,#201f28);border-radius:14px;padding:12px}.ipv img{transition:opacity .2s;max-width:100%;max-height:52dvh;border-radius:8px;box-shadow:0 8px 24px #0003;-webkit-touch-callout:default;user-select:auto}
+.iact{display:flex;gap:8px;margin-top:12px}.iact .btn{flex:1}.iact .pri{background:light-dark(#1b1a22,#f1eff6);color:light-dark(#fff,#16151c);border:0}
+.toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 100px);translate:-50% -20px;z-index:20;background:#fff;color:#111;padding:10px 16px;border-radius:22px;font-size:14px;font-weight:500;opacity:0;transition:.25s;pointer-events:none;box-shadow:0 6px 20px #0003}
+.toast.show{opacity:1;translate:-50% 0}
+</style>
+<div class="scrim" id="scrim"></div>
+<section class="sheet" id="sFavs" role="dialog" aria-label="Mes favoris"><div class="grab"></div><button class="close" data-x>Fermer</button><h2>Mes favoris</h2><p class="sub">Touchez un verset pour le revoir en plein écran.</p><ul class="fl" id="favList"></ul></section>
+<section class="sheet" id="sSet" role="dialog" aria-label="Réglages"><div class="grab"></div><button class="close" data-x>Fermer</button><h2>Réglages</h2><p class="sub">Vos progrès restent sur cet appareil.</p>
+  <div class="kpis"><div class="kpi"><b id="kToday">0</b><span>aujourd'hui</span></div><div class="kpi"><b id="kStreak">0</b><span>jours d'affilée</span></div><div class="kpi"><b id="kAll">0</b><span>versets découverts</span></div></div>
+  <div class="row"><label for="fs">Taille du texte</label><input type="range" id="fs" min="0.8" max="1.4" step="0.05" value="1"></div>
+  <div class="row"><label id="lAuto">Lecture à voix haute automatique<small>Chaque nouveau verset est lu en arrivant</small></label><button class="sw" id="swAuto" role="switch" aria-checked="false" aria-labelledby="lAuto"></button></div>
+  <div class="row"><label id="lGoal">Objectif du jour<small id="goalTxt">10 versets</small></label><input type="range" id="goal" min="3" max="30" step="1" value="10" aria-labelledby="lGoal"></div>
+  <div class="row"><label>Remettre à zéro<small>Efface compteurs et série, garde les favoris</small></label><button class="btn" id="reset">Effacer</button></div>
+</section>
+<section class="sheet" id="sCtx" role="dialog" aria-label="Chapitre"><div class="grab"></div><button class="close" data-x>Fermer</button><h2 id="cTitle">Chapitre</h2><p class="sub">Bible Crampon 1923</p>
+  <div class="cnav"><button class="btn" id="cPrev">‹ Préc.</button><button class="btn pri" id="cSeq">Lire en scroll</button><button class="btn" id="cNext">Suiv. ›</button></div>
+  <div class="chap" id="cBody"></div></section>
+<section class="sheet" id="sFind" role="dialog" aria-label="Chercher"><div class="grab"></div><button class="close" data-x>Fermer</button><h2>Chercher</h2><p class="sub">Un mot (« lumière », « berger ») ou une référence (« Jean 3 », « Ps 23:1 »).</p>
+  <form id="fForm"><input id="fIn" type="search" placeholder="Mot ou référence" autocomplete="off" enterkeyhint="search"></form><p class="sub" id="fInfo"></p><ul class="fl" id="fList"></ul></section>
+<section class="sheet med" id="sMed" role="dialog" aria-label="Méditer"><div class="grab"></div><button class="close" data-x>Fermer</button><h2 id="mRef">Méditer</h2><p class="q" id="mQ"></p><div class="orb" id="orb">Prêt</div><button class="btn" id="breath">Respirer une minute</button>
+  <div class="mopts">
+    <div class="row"><label id="lChant">Chant pendant la méditation<small id="chSrc">Chant de style grégorien, généré en direct</small></label><button class="sw" id="swChant" role="switch" aria-checked="true" aria-labelledby="lChant"></button></div>
+    <div class="row"><label for="vol">Volume</label><input type="range" id="vol" min="0" max="1" step="0.05" value="0.7"></div>
+    <div class="row"><label>Votre propre enregistrement<small id="ownTxt">Un fichier audio de votre téléphone (MP3…)</small></label><span class="own"><label class="btn file">Choisir<input type="file" id="ownF" accept="audio/*" hidden></label><button class="btn" id="ownX" hidden>Retirer</button></span></div>
+    <div class="row"><label>Écouter sans minuteur</label><button class="btn" id="chPlay">▶ Écouter</button></div>
+  </div></section>
+<section class="sheet" id="sImg" role="dialog" aria-label="Image du verset"><div class="grab"></div><button class="close" data-x>Fermer</button><h2>Image du verset</h2><p class="sub" id="imgHint">Appuyez longuement sur l'image pour l'enregistrer ou la partager.</p>
+  <div class="iopts"><div class="seg" id="iFmt"><button data-f="story" aria-pressed="true">Story 9:16</button><button data-f="sq" aria-pressed="false">Carré</button></div><div class="sws" id="iCol"></div></div>
+  <div class="ipv"><img id="iPrev" alt="Aperçu de l'image du verset"></div>
+  <div class="iact"><button class="btn pri" id="iSave" hidden>Enregistrer l'image</button><button class="btn" id="iCopy">Copier l'image</button></div></section>
+<div class="toast" id="toast"></div>
+
+<script>
+{
+const CUR=[[29,29,11,11,"espoir"],[51,15,13,13,"espoir"],[30,3,22,23,"espoir"],[51,8,28,28,"espoir"],[22,42,12,12,"espoir"],[28,43,19,19,"espoir"],[22,30,6,6,"espoir"],[28,40,31,31,"espoir"],[27,2,6,6,"espoir"],[22,27,14,14,"espoir"],[49,14,27,27,"paix"],[56,4,6,7,"paix"],[28,26,3,3,"paix"],[22,4,9,9,"paix"],[46,11,28,28,"paix"],[22,46,11,11,"paix"],[3,6,24,26,"paix"],[66,5,7,7,"paix"],[22,23,1,3,"paix"],[46,6,34,34,"paix"],[22,131,2,2,"paix"],[49,3,16,16,"amour"],[52,13,4,7,"amour"],[68,4,8,8,"amour"],[68,4,18,18,"amour"],[51,8,38,39,"amour"],[49,15,12,12,"amour"],[52,13,13,13,"amour"],[68,4,16,16,"amour"],[42,3,17,17,"amour"],[57,3,14,14,"amour"],[66,4,8,8,"amour"],[25,8,7,7,"amour"],[49,15,13,13,"amour"],[5,1,9,9,"force"],[56,4,13,13,"force"],[28,41,10,10,"force"],[61,1,7,7,"force"],[22,27,1,1,"force"],[53,12,9,9,"force"],[22,46,2,2,"force"],[15,8,10,10,"force"],[4,31,6,6,"force"],[22,121,1,2,"force"],[23,3,5,6,"sagesse"],[65,1,5,5,"sagesse"],[22,119,105,105,"sagesse"],[23,4,23,23,"sagesse"],[24,3,1,1,"sagesse"],[65,1,19,19,"sagesse"],[23,16,3,3,"sagesse"],[39,6,8,8,"sagesse"],[23,15,1,1,"sagesse"],[22,90,12,12,"sagesse"],[46,7,12,12,"sagesse"],[51,12,2,2,"sagesse"],[26,7,7,7,"sagesse"],[27,6,14,14,"sagesse"],[64,11,1,1,"foi"],[47,9,23,23,"foi"],[55,2,8,8,"foi"],[49,14,6,6,"foi"],[49,8,12,12,"foi"],[46,6,33,33,"foi"],[53,5,7,7,"foi"],[46,7,7,7,"foi"],[47,11,24,24,"foi"],[48,1,37,37,"foi"],[48,1,38,38,"foi"],[22,34,19,19,"reconfort"],[46,5,5,5,"reconfort"],[22,23,4,4,"reconfort"],[22,147,3,3,"reconfort"],[28,43,2,2,"reconfort"],[46,28,20,20,"reconfort"],[22,55,23,23,"reconfort"],[72,21,4,4,"reconfort"],[26,3,1,1,"reconfort"],[28,49,15,15,"reconfort"],[58,5,16,18,"joie"],[22,118,24,24,"joie"],[56,4,4,4,"joie"],[22,103,2,2,"joie"],[22,107,1,1,"joie"],[65,1,17,17,"joie"],[22,16,11,11,"joie"],[57,3,15,15,"joie"],[22,150,6,6,"joie"],[48,1,46,47,"joie"],[16,12,6,6,"joie"]];
+const T={espoir:["Espoir","#b8441f"],paix:["Paix","#0e5a60"],amour:["Amour","#9e2240"],force:["Courage","#2a3d78"],sagesse:["Sagesse","#5a2a5c"],foi:["Foi","#142a4f"],reconfort:["Réconfort","#4a4868"],joie:["Gratitude","#8f5208"]};
+const G={all:["Toute la Bible",0,72],at:["Ancien Testament",0,45],nt:["Nouveau Testament",46,72],ev:["Évangiles",46,49],ps:["Psaumes",22,22],sg:["Sagesse",21,27],pr:["Prophètes",28,45],le:["Lettres",50,72]};
+const groupColor=b=>b<=4?"#7a3b1d":b<=20?"#2b4a5e":b<=27?"#5a2a5c":b<=45?"#8a2b1f":b<=49?"#1d4f7a":b<=71?"#0e5a60":"#3b2d5e";
+const Q={espoir:"Quelle promesse de ce verset voulez-vous garder pour aujourd'hui ?",paix:"Qu'est-ce que vous pourriez déposer maintenant, avant de continuer votre journée ?",amour:"À qui pourriez-vous montrer cet amour concrètement aujourd'hui ?",force:"Quelle peur ce verset vous invite-t-il à affronter ?",sagesse:"Quelle décision de votre semaine ce verset éclaire-t-il ?",foi:"Où avez-vous besoin de faire confiance sans tout voir ?",reconfort:"Quelle blessure aimeriez-vous confier, ne serait-ce qu'un instant ?",joie:"Nommez trois choses reçues aujourd'hui pour lesquelles dire merci.",_:"Quel mot de ce passage vous arrête ? Restez avec lui quelques instants."};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const load=(k,d)=>{try{const v=localStorage.getItem("vps-"+k);return v?JSON.parse(v):d}catch(e){return d}};
+const save=(k,v)=>{try{localStorage.setItem("vps-"+k,JSON.stringify(v))}catch(e){}};
+const dkey=d=>{d=d||new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const today=dkey();
+const S=load("s",{});
+S.fav=S.fav||[];S.days=S.days||{};S.seen=S.seen||[];S.fs=S.fs||1;S.goal=S.goal||10;S.auto=!!S.auto;
+let B=null,cum=[],chB=[],chC=[],chStart={},filter="all",feed=[],cur=0,lastIds=[],seqPos=null;
+
+// ---------- data helpers
+const nv=(b,c)=>B[b][1][c-1].length;
+const pid=p=>`${p.b}.${p.c}.${p.a}-${p.z}`;
+const fromId=id=>{const m=/^(\d+)\.(\d+)\.(\d+)-(\d+)$/.exec(id);return m?{b:+m[1],c:+m[2],a:+m[3],z:+m[4]}:null};
+const ref=p=>`${B[p.b][0]} ${p.c}:${p.a}${p.z>p.a?"-"+p.z:""}`;
+function clean(t){
+  t=t.replace(/"\s*([^"]*?)\s*"/g,"« $1 »").replace(/"/g,"").replace(/^\s*[—–-]\s*/,"").replace(/\s*[—–]\s*$/,"").trim();
+  t=t.replace(/[,;]$/,"…");
+  return t.charAt(0).toUpperCase()+t.slice(1);
+}
+const textOf=p=>clean(B[p.b][1][p.c-1].slice(p.a-1,p.z).filter(Boolean).join(" "));
+function migrate(r){ // ancien format « Jean 3:16 » → identifiant
+  if(fromId(r))return r;const m=/^(.*) (\d+):(\d+)(?:-(\d+))?$/.exec(r);if(!m)return null;
+  const b=B.findIndex(x=>x[0]===m[1]);if(b<0)return null;return `${b}.${m[2]}.${m[3]}-${m[4]||m[3]}`;
+}
+function index(){
+  let n=0;B.forEach((bk,b)=>bk[1].forEach((vs,ci)=>{chStart[b+"."+(ci+1)]=cum.length;cum.push(n);chB.push(b);chC.push(ci+1);n+=vs.length}));cum.push(n);
+}
+function chapRange(b0,b1){return [chStart[b0+".1"],chStart[(b1+1)+".1"]??chB.length]}
+function expand(b,c,v,back){
+  const vs=B[b][1][c-1];
+  while(v<vs.length&&!vs[v-1])v++;
+  if(back){let k=0;while(k<2&&v>1&&/^[a-zà-ÿ]/.test(vs[v-1])&&vs[v-2]){v--;k++}}
+  let z=v,len=vs[v-1].length;
+  while(z<vs.length&&z-v<3&&(len<70||!/[.!?»]\s*$/.test(vs[z-1]))){z++;len+=vs[z-1].length}
+  return {b,c,a:v,z};
+}
+function randomIn(g){
+  const [c0,c1]=chapRange(G[g][1],G[g][2]);const lo=cum[c0],hi=cum[c1];
+  const r=lo+Math.floor(Math.random()*(hi-lo));let L=c0,H=c1-1;
+  while(L<H){const m=(L+H+1)>>1;if(cum[m]<=r)L=m;else H=m-1}
+  return expand(chB[L],chC[L],r-cum[L]+1,true);
+}
+const curP=x=>({b:x[0],c:x[1],a:x[2],z:x[3],th:x[4]});
+function pick(){
+  if(seqPos){const p=expand(seqPos.b,seqPos.c,seqPos.v,false);let {b,c}=p,v=p.z+1;if(v>nv(b,c)){v=1;c++;if(c>B[b][1].length){c=1;b=(b+1)%B.length}}seqPos={b,c,v};return p}
+  for(let k=0;k<20;k++){
+    const p=T[filter]?curP((()=>{const L=CUR.filter(x=>x[4]===filter);return L[Math.floor(Math.random()*L.length)]})()):randomIn(filter);
+    if(!lastIds.includes(pid(p))){lastIds.push(pid(p));if(lastIds.length>(T[filter]?6:40))lastIds.shift();return p}
+  }
+  return randomIn("all");
+}
+const seed=[...today].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7);
+const dayP=curP(CUR[seed%CUR.length]);
+
+// ---------- chips
+const chips=$("#chips");
+function renderChips(){
+  const g=Object.entries(G).map(([k,v])=>`<button class="chip" data-k="${k}" aria-pressed="${!seqPos&&k===filter}">${v[0]}</button>`).join("");
+  const t=Object.entries(T).map(([k,v])=>`<button class="chip" data-k="${k}" aria-pressed="${!seqPos&&k===filter}">${v[0]}</button>`).join("");
+  chips.innerHTML=(seqPos?`<button class="chip seq" data-k="${filter}">Lecture suivie ✕</button>`:"")+g+'<span class="sep"></span>'+t;
+}
+chips.addEventListener("click",e=>{const b=e.target.closest(".chip");if(!b||!B)return;filter=b.dataset.k;seqPos=null;renderChips();build()});
+
+// ---------- feed
+const fe=$("#feed");
+function cardHTML(p,i,day){
+  const txt=textOf(p);const col=p.th?T[p.th][1]:groupColor(p.b);
+  const tag=day?"Verset du jour":seqPos?"Lecture suivie":p.th?T[p.th][0]:B[p.b][0];
+  return `<article class="card" data-i="${i}" style="--c:${col}"><div class="v"><span class="tag${day?" day":""}">${esc(tag)}</span><p class="txt${txt.length>190?" long":""}">${esc(txt)}</p><div class="ref">${esc(ref(p))} <small>· Bible Crampon</small></div></div>${i===0?'<div class="hint">Glissez vers le haut pour un nouveau verset</div>':""}</article>`;
+}
+function append(n,first){
+  let h="";
+  for(let k=0;k<n;k++){const day=first&&k===0;const p=day?dayP:pick();feed.push(p);h+=cardHTML(p,feed.length-1,day)}
+  fe.insertAdjacentHTML("beforeend",h);
+  fe.querySelectorAll(".card:not([data-o])").forEach(c=>{c.dataset.o=1;io.observe(c)});
+}
+function build(){
+  feed=[];lastIds=[];fe.innerHTML="";fe.scrollTop=0;
+  const first=!seqPos&&(filter==="all"||filter===dayP.th);
+  if(first)lastIds.push(pid(dayP));
+  append(6,first);setCur(0);
+}
+const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting&&e.intersectionRatio>.6){const i=+e.target.dataset.i;if(i!==cur)setCur(i)}})},{root:fe,threshold:[.6]});
+function setCur(i){
+  cur=i;const p=feed[i];if(!p)return;const id=pid(p);
+  const d=S.days[today]||(S.days[today]=[]);
+  if(!d.includes(id))d.push(id);
+  if(!S.seen.includes(id))S.seen.push(id);
+  save("s",S);ui();
+  if(i>=feed.length-3)append(5);
+  try{speechSynthesis.cancel();$("#aSpeak").classList.remove("on")}catch(e){}
+  if(S.auto&&i>0)speak();
+}
+function streak(){let n=0,d=new Date();if(!(S.days[dkey(d)]||[]).length)d.setDate(d.getDate()-1);while((S.days[dkey(d)]||[]).length){n++;d.setDate(d.getDate()-1)}return n}
+function ui(){
+  const p=feed[cur];const n=(S.days[today]||[]).length;
+  $("#stat").textContent=`${n}/${S.goal} aujourd'hui${n>=S.goal?" ✓":""}`;
+  if(p)$("#aFav").setAttribute("aria-pressed",S.fav.includes(pid(p)));
+  $("#favN").textContent=S.fav.length?`(${S.fav.length})`:"";
+  document.documentElement.style.setProperty("--fs",S.fs);
+}
+let tt;function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("show"),1800)}
+function insertNext(p){
+  const i=cur+1;feed.splice(i,0,p);
+  fe.children[cur].insertAdjacentHTML("afterend",cardHTML(p,i,false));
+  [...fe.children].forEach((c,k)=>{c.dataset.i=k;if(!c.dataset.o){c.dataset.o=1;io.observe(c)}});
+  close();fe.children[i].scrollIntoView({behavior:"smooth"});
+}
+
+// ---------- actions
+function toggleFav(force){
+  const p=feed[cur];if(!p)return;const id=pid(p);const has=S.fav.includes(id);
+  if(has&&force)return;
+  S.fav=has?S.fav.filter(x=>x!==id):[id,...S.fav];save("s",S);ui();
+  toast(has?"Retiré des favoris":"Ajouté aux favoris");
+}
+$("#aFav").onclick=()=>toggleFav();
+let lastTap=0;
+fe.addEventListener("click",e=>{
+  const now=Date.now();
+  if(now-lastTap<320){toggleFav(true);const c=e.target.closest(".card");if(c){const r=c.getBoundingClientRect();c.insertAdjacentHTML("beforeend",`<svg class="burst" style="left:${e.clientX-r.left}px;top:${e.clientY-r.top}px" viewBox="0 0 24 24"><path fill="#ff4d6d" d="M12 20s-7-4.4-9.2-9A5 5 0 0 1 12 6a5 5 0 0 1 9.2 5C19 15.6 12 20 12 20z"/></svg>`);setTimeout(()=>c.querySelector(".burst")?.remove(),800)}lastTap=0}else lastTap=now;
+});
+$("#aCopy").onclick=async()=>{
+  const p=feed[cur];if(!p)return;const s=`« ${textOf(p)} » — ${ref(p)} (Bible Crampon 1923)`;
+  try{await navigator.clipboard.writeText(s);toast("Verset copié")}catch(e){const ta=document.createElement("textarea");ta.value=s;document.body.appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand("copy")}catch(_){}ta.remove();toast(ok?"Verset copié":"Copie impossible ici")}
+};
+function speak(){
+  try{
+    const p=feed[cur];speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(textOf(p).replace(/[…«»]/g,", ")+". "+B[p.b][0]+", chapitre "+p.c+", verset "+p.a);
+    u.lang="fr-FR";u.rate=.92;const fr=speechSynthesis.getVoices().find(x=>x.lang&&x.lang.startsWith("fr"));if(fr)u.voice=fr;
+    u.onend=()=>$("#aSpeak").classList.remove("on");$("#aSpeak").classList.add("on");
+    speechSynthesis.speak(u);
+  }catch(e){toast("Lecture audio indisponible")}
+}
+$("#aSpeak").onclick=()=>{try{if(speechSynthesis.speaking){speechSynthesis.cancel();$("#aSpeak").classList.remove("on");return}}catch(e){}if(feed[cur])speak()};
+
+// ---------- sheets
+const scrim=$("#scrim");let openS=null;
+function open(id){close();openS=$(id);openS.classList.add("open");scrim.classList.add("open")}
+function close(){if(openS)openS.classList.remove("open");scrim.classList.remove("open");openS=null;stopBreath()}
+scrim.onclick=close;document.querySelectorAll("[data-x]").forEach(b=>b.onclick=close);
+function item(p,extra){const col=p.th?T[p.th][1]:groupColor(p.b);return `<li style="--c:${col}"><span class="dot"></span><button class="go" data-r="${pid(p)}"><q>${extra||esc(textOf(p))}</q><b>${esc(ref(p))}</b></button></li>`}
+function renderFavs(){
+  const l=$("#favList");
+  l.innerHTML=S.fav.length?S.fav.map(id=>{const p=fromId(id);if(!p||!B[p.b])return"";return item(p).replace("</li>",`<button class="rm" data-rm="${id}" aria-label="Retirer ${esc(ref(p))}">×</button></li>`)}).join(""):'<li class="empty">Aucun favori pour l\'instant. Touchez deux fois un verset pour l\'ajouter.</li>';
+}
+$("#bFavs").onclick=()=>{if(!B)return;renderFavs();open("#sFavs")};
+const goList=e=>{const go=e.target.closest("[data-r]");if(go)insertNext(fromId(go.dataset.r))};
+$("#favList").addEventListener("click",e=>{
+  const rm=e.target.closest("[data-rm]");if(rm){S.fav=S.fav.filter(x=>x!==rm.dataset.rm);save("s",S);renderFavs();ui();return}goList(e)});
+
+// chapter / context
+let cx=null;
+function showChap(b,c,a,z){
+  cx={b,c,a,z};const vs=B[b][1][c-1];
+  $("#cTitle").textContent=`${B[b][0]} ${c}`;
+  $("#cBody").innerHTML=vs.map((t,k)=>t?`<p id="cv${k+1}" class="${k+1>=a&&k+1<=z?"hl":""}"><sup>${k+1}</sup>${esc(t)}</p>`:"").join("");
+  $("#cPrev").disabled=b===0&&c===1;$("#cNext").disabled=b===B.length-1&&c===B[b][1].length;
+}
+$("#aRead").onclick=()=>{const p=feed[cur];if(!p)return;showChap(p.b,p.c,p.a,p.z);open("#sCtx");requestAnimationFrame(()=>{const el=$("#cv"+p.a);if(el)$("#sCtx").scrollTop=el.offsetTop-220})};
+$("#cPrev").onclick=()=>{let {b,c}=cx;c--;if(c<1){b--;c=B[b][1].length}showChap(b,c,0,0);$("#sCtx").scrollTop=0};
+$("#cNext").onclick=()=>{let {b,c}=cx;c++;if(c>B[b][1].length){b++;c=1}showChap(b,c,0,0);$("#sCtx").scrollTop=0};
+$("#cSeq").onclick=()=>{seqPos={b:cx.b,c:cx.c,v:cx.a||1};close();renderChips();build();toast(`Lecture suivie depuis ${B[cx.b][0]} ${cx.c}`)};
+
+// search
+const norm=s=>s.normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
+let NB=null;
+$("#bFind").onclick=()=>{if(!B)return;open("#sFind");setTimeout(()=>$("#fIn").focus(),300)};
+$("#fForm").addEventListener("submit",e=>{e.preventDefault();find($("#fIn").value)});
+$("#fIn").addEventListener("input",e=>{clearTimeout(e.target._t);e.target._t=setTimeout(()=>find(e.target.value),350)});
+function find(q){
+  q=q.trim();const L=$("#fList"),I=$("#fInfo");if(q.length<2){L.innerHTML="";I.textContent="";return}
+  const m=/^(.+?)\s*(\d+)(?:[:.,\s](\d+)(?:-(\d+))?)?$/.exec(q);
+  if(m){const nq=norm(m[1]).replace(/\s+/g," ").replace(/^(\d)\s?/,"$1 ");
+    const b=B.findIndex(x=>norm(x[0]).startsWith(nq));const c=+m[2];
+    if(b>=0&&c>=1&&c<=B[b][1].length){
+      const a=m[3]?Math.min(+m[3],nv(b,c)):0;
+      if(a){const z=Math.min(Math.max(+(m[4]||a),a),a+5,nv(b,c));I.textContent="Référence trouvée";L.innerHTML=item({b,c,a,z});return}
+      I.textContent="";L.innerHTML=`<li><button class="go" id="fChap"><q>Ouvrir ${esc(B[b][0])} ${c} en entier</q><b>${nv(b,c)} versets</b></button></li>`;
+      $("#fChap").onclick=()=>{showChap(b,c,0,0);open("#sCtx")};return;
+    }
+  }
+  if(!NB)NB=B.map(bk=>bk[1].map(vs=>vs.map(norm)));
+  const nq=norm(q),res=[];let n=0;
+  NB.forEach((bk,b)=>bk.forEach((vs,ci)=>vs.forEach((t,vi)=>{if(t.includes(nq)){n++;if(res.length<60)res.push({b,c:ci+1,a:vi+1,z:vi+1})}})));
+  I.textContent=n?`${n.toLocaleString("fr-FR")} verset${n>1?"s":""}${n>60?" · 60 premiers affichés":""}`:"Aucun résultat";
+  const rx=new RegExp(nq.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"));
+  L.innerHTML=res.map(p=>{const t=textOf(p),nt=norm(t),k=nt.search(rx);const hl=k<0?esc(t):esc(t.slice(0,k))+"<mark>"+esc(t.slice(k,k+q.length))+"</mark>"+esc(t.slice(k+q.length));return item(p,hl)}).join("");
+}
+$("#fList").addEventListener("click",goList);
+
+// settings
+function renderSet(){
+  $("#kToday").textContent=(S.days[today]||[]).length;$("#kStreak").textContent=streak();$("#kAll").textContent=S.seen.length.toLocaleString("fr-FR");
+  $("#fs").value=S.fs;$("#swAuto").setAttribute("aria-checked",!!S.auto);$("#goal").value=S.goal;$("#goalTxt").textContent=S.goal+" versets";
+}
+$("#bSet").onclick=()=>{renderSet();open("#sSet")};
+$("#fs").oninput=e=>{S.fs=+e.target.value;save("s",S);ui()};
+$("#swAuto").onclick=()=>{S.auto=!S.auto;save("s",S);renderSet()};
+$("#goal").oninput=e=>{S.goal=+e.target.value;save("s",S);renderSet();ui()};
+let armed=false;
+$("#reset").onclick=e=>{if(!armed){armed=true;e.target.textContent="Confirmer";setTimeout(()=>{armed=false;e.target.textContent="Effacer"},3000);return}S.days={};S.seen=[];save("s",S);armed=false;e.target.textContent="Effacer";renderSet();ui();toast("Compteurs remis à zéro")};
+
+// meditation
+let bt=null,bph=null;
+$("#aMed").onclick=()=>{const p=feed[cur];if(!p)return;$("#sMed").style.setProperty("--c",p.th?T[p.th][1]:groupColor(p.b));$("#mRef").textContent=ref(p);$("#mQ").textContent=Q[p.th||"_"];$("#orb").textContent="Prêt";$("#breath").textContent="Respirer une minute";open("#sMed");chUI()};
+function stopBreath(){clearInterval(bt);clearTimeout(bph);bt=null;$("#orb").classList.remove("in");if(typeof stopChant==="function")stopChant()}
+$("#breath").onclick=()=>{
+  if(bt){stopBreath();$("#orb").textContent="Prêt";$("#breath").textContent="Respirer une minute";return}
+  let left=60,t=0;const o=$("#orb");$("#breath").textContent="Arrêter";if(S.chant!==false)startChant();
+  const cycle=()=>{o.classList.add("in");o.textContent="Inspirez";bph=setTimeout(()=>{o.classList.remove("in");o.textContent="Expirez"},4000)};
+  cycle();
+  bt=setInterval(()=>{left--;t++;if(t%8===0)cycle();if(left<=0){stopBreath();o.textContent="Amen";$("#breath").textContent="Recommencer"}},1000);
+};
+
+// ---------- image du verset
+const SW=[["theme",null],["nuit","#121a2e"],["aube","#c4532a"],["mer","#0e5a60"],["ivoire","#f1ece2"]];
+let iFmt="story",iCol="theme",iBlob=null,iUrl=null,DL=null;
+function sw(){const p=feed[cur];return iCol==="theme"?(p.th?T[p.th][1]:groupColor(p.b)):SW.find(x=>x[0]===iCol)[1]}
+$("#iCol").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;iCol=b.dataset.c;renderImg()});
+$("#iFmt").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;iFmt=b.dataset.f;renderImg()});
+function wrap(ctx,t,maxW){const w=t.split(" "),L=[];let l="";for(const x of w){const tl=l?l+" "+x:x;if(ctx.measureText(tl).width>maxW&&l){L.push(l);l=x}else l=tl}if(l)L.push(l);return L}
+let RID=0;
+async function renderImg(){
+  const p=feed[cur];if(!p)return;const rid=++RID;$("#iPrev").style.opacity=.45;
+  $("#iCol").innerHTML=SW.map(([k,c])=>`<button data-c="${k}" style="--s:${c||(p.th?T[p.th][1]:groupColor(p.b))}" aria-pressed="${k===iCol}" aria-label="Couleur ${k==="theme"?"du thème":k}"></button>`).join("");
+  $("#iFmt").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.f===iFmt));
+  try{await Promise.all([document.fonts.load('500 60px "Cormorant Garamond"'),document.fonts.load('500 40px Outfit')])}catch(e){}
+  if(rid!==RID)return;
+  const W=1080,H=iFmt==="story"?1920:1080,cv=document.createElement("canvas");cv.width=W;cv.height=H;const x=cv.getContext("2d");
+  const bg=sw(),light=iCol==="ivoire",ink=light?"#1d1a16":"#ffffff";
+  x.fillStyle=bg;x.fillRect(0,0,W,H);
+  const g=x.createRadialGradient(W/2,H*.98,0,W/2,H*.98,H*.95);g.addColorStop(0,light?"#ffffffaa":"#ffffff40");g.addColorStop(.45,light?"#ffffff30":"#ffffff12");g.addColorStop(1,"#ffffff00");x.fillStyle=g;x.fillRect(0,0,W,H);
+  const tp=textOf(p),txt=tp.includes("«")?tp:"« "+tp+" »",maxW=iFmt==="story"?860:900,maxH=iFmt==="story"?1100:620;
+  let fs=96,lines;x.textAlign="center";x.textBaseline="alphabetic";
+  for(;fs>34;fs-=2){x.font=`500 ${fs}px "Cormorant Garamond", Georgia, serif`;lines=wrap(x,txt,maxW);if(lines.length*fs*1.28<=maxH)break}
+  const lh=fs*1.28,blockH=lines.length*lh+150,y0=(H-blockH)/2+fs;
+  x.fillStyle=ink;
+  x.globalAlpha=.55;x.fillRect(W/2-40,y0-fs-60,80,3);x.globalAlpha=1;
+  lines.forEach((l,i)=>x.fillText(l,W/2,y0+i*lh));
+  const ry=y0+lines.length*lh+50;
+  x.font='500 40px Outfit, sans-serif';x.fillText(ref(p),W/2,ry);
+  x.globalAlpha=.65;x.font='400 28px Outfit, sans-serif';x.fillText("Bible Crampon 1923",W/2,H-(iFmt==="story"?140:60));x.globalAlpha=1;
+  const bl=await new Promise(r=>cv.toBlob(r,"image/png"));if(rid!==RID)return;iBlob=bl;$("#iPrev").style.opacity=1;
+  if(iUrl)URL.revokeObjectURL(iUrl);iUrl=URL.createObjectURL(iBlob);$("#iPrev").src=iUrl;
+}
+$("#aImg").onclick=async()=>{if(!feed[cur])return;open("#sImg");renderImg();
+  try{if(!DL&&window.claude&&claude.use)DL=await claude.use("downloads")}catch(e){DL=null}
+  $("#iSave").hidden=!DL;$("#imgHint").textContent=DL?"Enregistrez l'image, ou appuyez longuement dessus pour la partager.":"Appuyez longuement sur l'image pour l'enregistrer ou la partager."};
+$("#iSave").onclick=async()=>{
+  if(!iBlob||!DL)return;const p=feed[cur];
+  try{await DL.save({filename:`Verset ${B[p.b][0]} ${p.c}-${p.a}.png`,data:iBlob});toast("Image enregistrée")}
+  catch(e){if(e&&e.code==="declined")return;if(e&&(e.code==="host_unavailable"||e.code==="unavailable")){$("#iSave").hidden=true}toast("Enregistrement impossible ici : appuyez longuement sur l'image")}
+};
+$("#iCopy").onclick=async()=>{
+  try{await navigator.clipboard.write([new ClipboardItem({"image/png":iBlob})]);toast("Image copiée")}
+  catch(e){toast("Copie d'image indisponible : appuyez longuement sur l'image")}
+};
+
+// ---------- chant de méditation
+let AC=null,CH=null,own=null,ownUrl=null;
+const idb=(mode,fn)=>new Promise((res,rej)=>{try{const r=indexedDB.open("vps",1);r.onupgradeneeded=()=>r.result.createObjectStore("a");r.onerror=()=>rej(r.error);r.onsuccess=()=>{const tx=r.result.transaction("a",mode),st=tx.objectStore("a"),q=fn(st);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)}}catch(e){rej(e)}});
+function chUI(){
+  $("#swChant").setAttribute("aria-checked",S.chant!==false);$("#vol").value=S.vol??.7;
+  $("#chSrc").textContent=own?"Votre enregistrement : "+(S.ownName||"fichier audio"):"Chant de style grégorien, généré en direct";
+  $("#ownTxt").textContent=own?"Gardé sur cet appareil":"Un fichier audio de votre téléphone (MP3…)";$("#ownX").hidden=!own;
+  $("#chPlay").textContent=CH?"■ Arrêter":"▶ Écouter";
+}
+idb("readonly",st=>st.get("own")).then(b=>{if(b){own=b;chUI()}}).catch(()=>{});
+$("#swChant").onclick=()=>{S.chant=S.chant===false;save("s",S);if(S.chant===false)stopChant();chUI()};
+$("#vol").oninput=e=>{S.vol=+e.target.value;save("s",S);if(CH)CH.setVol(S.vol)};
+$("#ownF").onchange=e=>{const f=e.target.files[0];if(!f)return;own=f;S.ownName=f.name;save("s",S);idb("readwrite",st=>st.put(f,"own")).catch(()=>toast("Fichier utilisable pour cette visite seulement"));stopChant();chUI();toast("Enregistrement ajouté")};
+$("#ownX").onclick=()=>{own=null;delete S.ownName;save("s",S);idb("readwrite",st=>st.delete("own")).catch(()=>{});stopChant();chUI()};
+$("#chPlay").onclick=()=>{if(CH)stopChant();else startChant();chUI()};
+
+function impulse(ac,sec){const n=ac.sampleRate*sec|0,b=ac.createBuffer(2,n,ac.sampleRate);for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,2.6)}return b}
+const VOW={a:[730,1090,2440],e:[530,1840,2480],o:[570,840,2410],u:[300,870,2240],i:[300,2100,2900]};
+const SC=[48,50,52,53,55,57,58,60,62];// mode I (ré) : do ré mi fa sol la si♭ do ré
+const mtof=m=>440*Math.pow(2,(m-69)/12);
+function phrase(n){
+  const pick=a=>a[Math.floor(Math.random()*a.length)];
+  const into=pick([[1,3,4,5],[1,2,3,5],[3,4,5],[1,3,5],[1,2,1,3,4,5]]);
+  const ten=[];let c=5,k=4+Math.floor(Math.random()*6);
+  while(k--){const r=Math.random();c=c===5?(r<.55?5:r<.75?6:r<.88?4:7):5;ten.push(c)}
+  const cad=n%2?pick([[5,4,3,2,1],[4,5,4,3,2,3,2,1],[6,5,4,3,4,2,1],[3,4,3,2,1]]):pick([[6,5,4,3],[5,6,5,4,5],[4,3,4,5],[6,5,4,3,4,3]]);
+  const deg=[...into,...ten,...cad];
+  return deg.map((d,i)=>({m:SC[d],d:i===deg.length-1?1.8:i<into.length?.55:(i>=into.length+ten.length?.6:.42)*(Math.random()<.12?2:1),v:Math.random()<.4&&i?null:"aaeoouu i"[Math.floor(Math.random()*9)].trim()||"a"}));
+}
+function synthChant(){
+  const ac=AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(ac.state==="suspended")ac.resume();
+  const t0=ac.currentTime,out=ac.createGain();out.gain.setValueAtTime(0,t0);out.gain.linearRampToValueAtTime((S.vol??.7)*.9,t0+3);out.connect(ac.destination);
+  const rev=ac.createConvolver();rev.buffer=impulse(ac,4.8);const wet=ac.createGain();wet.gain.value=.7;rev.connect(wet).connect(out);
+  const dry=ac.createGain();dry.gain.value=.45;dry.connect(out);
+  const bus=ac.createGain();bus.gain.value=0;bus.connect(dry);bus.connect(rev);
+  const lp=ac.createBiquadFilter();lp.type="lowpass";lp.frequency.value=3200;
+  const F=[0,1,2].map(i=>{const f=ac.createBiquadFilter();f.type="bandpass";f.Q.value=[9,12,16][i];const g=ac.createGain();g.gain.value=[2.6,1.3,.8][i];lp.connect(f).connect(g).connect(bus);return f});
+  const lfo=ac.createOscillator();lfo.frequency.value=4.8;const lg=ac.createGain();lg.gain.value=3;lfo.connect(lg);lfo.start();
+  const OS=[-7,0,6,-1200,4].map((dt,i)=>{const o=ac.createOscillator();o.type="sawtooth";o.detune.value=dt;lg.connect(o.detune);const g=ac.createGain();g.gain.value=i===3?.45:i===4?.0:.33;o.connect(g).connect(lp);o.start();return {o,g,oct:dt===-1200}});
+  const drone=ac.createOscillator();drone.type="triangle";drone.frequency.value=mtof(38);const dg=ac.createGain();dg.gain.setValueAtTime(0,t0);dg.gain.linearRampToValueAtTime(.05,t0+6);drone.connect(dg).connect(dry);dg.connect(rev);drone.start();
+  let t=t0+1.2,n=0,stop=false,timer;
+  function sched(){
+    if(stop)return;
+    while(t<ac.currentTime+4){
+      const ph=phrase(n),solo=n%4===0;
+      OS.forEach((s,i)=>s.g.gain.setValueAtTime(solo?(i===1?.6:0):(i===3?.45:i===4?0:.33),t));
+      let vw="a";
+      ph.forEach((nt,i)=>{
+        const f=mtof(nt.m);OS.forEach(s=>s.o.frequency.setTargetAtTime(f,t,.03));
+        if(nt.v){vw=nt.v;bus.gain.setTargetAtTime(i?.55:0,t,.02);bus.gain.setTargetAtTime(1,t+.06,.05)}
+        else if(!i)bus.gain.setTargetAtTime(1,t,.08);
+        VOW[vw].forEach((fr,k)=>F[k].frequency.setTargetAtTime(fr,t,.04));
+        t+=nt.d;
+      });
+      bus.gain.setTargetAtTime(0,t-.25,.12);
+      t+=0.9+Math.random()*.7;n++;
+    }
+    timer=setTimeout(sched,1000);
+  }
+  sched();
+  return {setVol:v=>out.gain.setTargetAtTime(v*.9,ac.currentTime,.2),stop:()=>{stop=true;clearTimeout(timer);const now=ac.currentTime;out.gain.cancelScheduledValues(now);out.gain.setValueAtTime(out.gain.value,now);out.gain.linearRampToValueAtTime(0,now+2.5);setTimeout(()=>{try{OS.forEach(s=>s.o.stop());drone.stop();lfo.stop();out.disconnect()}catch(e){}},2800)}};
+}
+function ownChant(){
+  if(ownUrl)URL.revokeObjectURL(ownUrl);ownUrl=URL.createObjectURL(own);
+  const a=new Audio(ownUrl);a.loop=true;a.volume=0;let fi=setInterval(()=>{a.volume=Math.min(S.vol??.7,a.volume+.05);if(a.volume>=(S.vol??.7))clearInterval(fi)},120);
+  a.play().catch(()=>toast("Lecture du fichier impossible"));
+  return {setVol:v=>{a.volume=v},stop:()=>{clearInterval(fi);const fo=setInterval(()=>{a.volume=Math.max(0,a.volume-.05);if(a.volume<=0){clearInterval(fo);a.pause()}},100)}};
+}
+function startChant(){if(CH)return;try{speechSynthesis.cancel()}catch(e){}try{CH=own?ownChant():synthChant()}catch(e){CH=null;toast("Audio indisponible ici")}}
+function stopChant(){if(CH){CH.stop();CH=null}const b=$("#chPlay");if(b)b.textContent="▶ Écouter"}
+
+addEventListener("keydown",e=>{
+  if(openS){if(e.key==="Escape")close();return}
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"||e.key===" "){e.preventDefault();const i=Math.max(0,cur+(e.key==="ArrowUp"?-1:1));fe.children[i]?.scrollIntoView({behavior:"smooth"})}
+  if(e.key==="f"||e.key==="l")toggleFav();
+});
+try{speechSynthesis.getVoices()}catch(e){}
+renderChips();
+
+// ---------- load the Bible
+(async()=>{
+  try{
+    const r=await fetch("bible.json");if(!r.ok)throw 0;
+    const rd=r.body.getReader();const parts=[];let got=0;
+    for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;$("#lTxt").textContent=`${(got/1048576).toFixed(1)} Mo reçus`;$("#lBar").style.width=Math.min(98,got/49456)+"%"}
+    const buf=new Uint8Array(got);let o=0;for(const p of parts){buf.set(p,o);o+=p.length}
+    B=JSON.parse(new TextDecoder().decode(buf));
+  }catch(e){$("#lTxt").textContent="Impossible de charger le texte. Rechargez la page.";return}
+  index();
+  S.fav=[...new Set(S.fav.map(migrate).filter(Boolean))];S.seen=[...new Set(S.seen.map(migrate).filter(Boolean))];
+  for(const k in S.days)S.days[k]=[...new Set(S.days[k].map(migrate).filter(Boolean))];
+  save("s",S);build();
+})();
+}
+</script>
+</body>
+</html>
